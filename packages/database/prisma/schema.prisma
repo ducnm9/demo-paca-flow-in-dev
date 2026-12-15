@@ -1,0 +1,108 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Paca Flow Demo — Prisma schema (starter)
+//
+// Included: User, Project (the tenant unit, owned by one User) and MediaAsset
+// (file uploads). Add your own domain models below, scoped by `projectId`.
+//
+// Conventions: UUID PKs, TIMESTAMPTZ (UTC), snake_case table/column names via
+// @map/@@map, JSONB for free-form data, secrets only as `*Encrypted` columns
+// (see docs/adr/0005-token-encryption.md).
+//
+// Tenancy: every row of user data must be reachable from `Project.ownerId`, and
+// every service query filters on it (see docs/adr/0003-multi-tenancy-shared-db.md).
+// ─────────────────────────────────────────────────────────────────────────────
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────── Enums ──────────────────────────────────────
+// Keep in lock-step with packages/contracts/src/enums.ts and apps/web/src/lib/types.ts.
+
+enum EntityStatus {
+  ACTIVE
+  DISABLED
+  ARCHIVED
+}
+
+enum StorageProviderKind {
+  R2 // S3-compatible object storage (Cloudflare R2)
+  LOCAL // file on the server's upload volume
+}
+
+enum MediaSyncStatus {
+  PENDING // row reserved, bytes not uploaded yet
+  SYNCED // bytes are in storage
+  FAILED
+  PURGED // LOCAL file deleted by housekeeping; row kept for history
+}
+
+// ─────────────────────────────── Models ─────────────────────────────────────
+
+model User {
+  id           String       @id @default(uuid()) @db.Uuid
+  email        String       @unique @db.VarChar(255)
+  passwordHash String?      @map("password_hash")
+  fullName     String       @map("full_name") @db.VarChar(255)
+  status       EntityStatus @default(ACTIVE)
+  /// Bumped on logout / password change; session JWTs carry it and stop working when it differs.
+  sessionVersion Int        @default(0) @map("session_version")
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  ownedProjects Project[] @relation("ProjectOwner")
+
+  @@map("users")
+}
+
+/// The top-level tenant unit. All user data hangs off a Project.
+model Project {
+  id              String       @id @default(uuid()) @db.Uuid
+  ownerId         String       @map("owner_id") @db.Uuid
+  name            String       @db.VarChar(255)
+  slug            String       @unique @db.VarChar(120)
+  timezone        String       @default("UTC") @db.VarChar(100) // IANA
+  defaultLanguage String       @default("en") @map("default_language") @db.VarChar(10)
+  status          EntityStatus @default(ACTIVE)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  owner       User         @relation("ProjectOwner", fields: [ownerId], references: [id])
+  mediaAssets MediaAsset[]
+
+  @@index([ownerId])
+  @@map("projects")
+}
+
+/// An uploaded file (image/video). The row is created PENDING with a storage key;
+/// the browser uploads the bytes (presigned PUT to R2, or signed PUT to this API for
+/// LOCAL storage), then confirms and the row becomes SYNCED.
+model MediaAsset {
+  id               String              @id @default(uuid()) @db.Uuid
+  projectId        String              @map("project_id") @db.Uuid
+  originalFilename String              @map("original_filename")
+  mimeType         String              @map("mime_type") @db.VarChar(150)
+  fileSize         BigInt?             @map("file_size")
+  width            Int?
+  height           Int?
+  durationSeconds  Decimal?            @map("duration_seconds") @db.Decimal(10, 3)
+  checksum         String?             @db.VarChar(128)
+  storageProvider  StorageProviderKind @default(R2) @map("storage_provider")
+  storageKey       String?             @map("storage_key")
+  syncStatus       MediaSyncStatus     @default(PENDING) @map("sync_status")
+  syncError        String?             @map("sync_error")
+  metadata         Json?               @db.JsonB
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([syncStatus])
+  @@map("media_assets")
+}

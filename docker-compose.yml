@@ -1,0 +1,155 @@
+# Paca Flow Demo — single-VPS deployment (ADR-0006 / docs/infrastructure.md).
+#
+# Infra services (postgres, redis) for local dev:
+#     docker compose up -d postgres redis
+#
+# App services (api, worker, web, caddy) are under the "app" profile:
+#     docker compose --profile app up -d
+# See docs/deploy-vps.md.
+#
+# mem_limit values implement the memory budget in docs/infrastructure.md §2.
+# Build images OFF-BOX (CI) — do not `docker compose build` on a 4 GB VPS.
+
+name: paca-flow-demo
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pacaflowdemo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-pacaflowdemo}
+    # Tuned small for 4 GB (see infrastructure.md §2).
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=256MB"
+      - "-c"
+      - "effective_cache_size=1GB"
+      - "-c"
+      - "work_mem=8MB"
+      - "-c"
+      - "max_connections=50"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432" # bind to loopback only
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pacaflowdemo}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # noeviction so BullMQ jobs are never silently dropped; AOF for durability.
+    command:
+      - "redis-server"
+      - "--appendonly"
+      - "yes"
+      - "--appendfsync"
+      - "everysec"
+      - "--maxmemory"
+      - "256mb"
+      - "--maxmemory-policy"
+      - "noeviction"
+    volumes:
+      - redisdata:/data
+    ports:
+      - "127.0.0.1:6379:6379" # loopback only
+    mem_limit: 320m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ─── App services (enable after bootstrapping apps; need Dockerfiles) ───────
+
+  api:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - uploads:/data/uploads # STORAGE_PROVIDER=local (shared with worker)
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    mem_limit: 420m
+    expose: ["4000"]
+    networks:
+      default: {}
+      edge: { aliases: [paca-flow-demo-api] }
+
+  worker:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    restart: unless-stopped
+    env_file: [.env]
+    # Keep concurrency low (1–2): video uploads are the bottleneck.
+    environment:
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - uploads:/data/uploads # STORAGE_PROVIDER=local (shared with api)
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    mem_limit: 512m
+
+  web:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        # Inlined into the browser bundle at build time → rebuild web after changing it.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000/api/v1}
+    restart: unless-stopped
+    env_file: [.env]
+    depends_on: [api]
+    mem_limit: 320m
+    expose: ["3000"]
+    networks:
+      default: {}
+      edge: { aliases: [paca-flow-demo-web] }
+
+  caddy:
+    profiles: ["app"]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on: [web, api]
+    mem_limit: 64m
+
+volumes:
+  pgdata:
+  redisdata:
+  uploads:
+  caddydata:
+  caddyconfig:
+
+# "edge" has a fixed name so a reverse proxy outside this project (e.g. a shared
+# Caddy container) can join it: docker network connect paca-flow-demo-edge <proxy>
+# and reach paca-flow-demo-api:4000 / paca-flow-demo-web:3000.
+networks:
+  edge:
+    name: paca-flow-demo-edge

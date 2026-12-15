@@ -1,0 +1,15 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Dependencies allowed to run install/postinstall build scripts (pnpm 11+ gates
+# these and fails the install on unlisted ones). Only trusted toolchain packages
+# we actually need are allowed; @scarf/scarf is install telemetry, so it's denied.
+allowBuilds:
+  "@nestjs/core": true
+  "@prisma/client": true
+  "@prisma/engines": true
+  prisma: true
+  esbuild: true
+  msgpackr-extract: true
+  "@scarf/scarf": false

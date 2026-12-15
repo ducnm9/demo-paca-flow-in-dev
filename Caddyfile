@@ -1,0 +1,26 @@
+# Paca Flow Demo — Caddy reverse proxy (auto-TLS).
+# One domain: /api/* → NestJS API, everything else → Next.js web.
+# Set APP_DOMAIN in .env (use localhost for local; a real hostname gets auto-HTTPS).
+
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	# API
+	handle /api/* {
+		reverse_proxy api:4000
+	}
+
+	# Web (Next.js) — catch-all
+	handle {
+		reverse_proxy web:3000
+	}
+
+	# Files: R2 serves them via presigned URLs; LOCAL storage serves them under /api/v1/media.
+
+	header {
+		# Baseline hardening; tune CSP once the web app's asset origins are known.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+}
