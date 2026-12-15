@@ -45,6 +45,10 @@ from each other; share code by moving it into a package (usually `contracts`).
 
 Requires Node >= 22 (`.nvmrc`) and pnpm (see `packageManager` in `package.json`). Run from repo root.
 
+> **Paca agent sandbox note:** the sandbox image already has Node 22 and `corepack`, but `pnpm`
+> may not be on `PATH`. If `pnpm` is not found, run `corepack enable` once (or prefix commands
+> with `corepack pnpm`). The sandbox has no local `.env`; the quality gates do not require one.
+
 ```bash
 pnpm install
 pnpm dev                 # api + web + worker via turbo
