@@ -32,6 +32,16 @@ This repository is linked to the **Web App Development** project in Paca:
 The example domain can be replaced or extended as the product evolves. The playbooks in
 [docs/playbooks/](docs/playbooks/) walk through each kind of change.
 
+## Kiro + Orca workflow (optional)
+
+Tasks can also be implemented locally with Kiro CLI running in Orca worktrees:
+
+- Orca creates a separate git worktree for each task, so parallel tasks do not interfere.
+- Kiro chat authenticates with the `KIRO_API_KEY` variable set in the Orca environment.
+- Kiro updates the Paca task through the Paca MCP server, moving it from **Todo** to
+  **In Progress** and then to **Review**.
+- Never write the API key or any other secret into the repository, commits, or task comments.
+
 ## Layout
 
 ```
