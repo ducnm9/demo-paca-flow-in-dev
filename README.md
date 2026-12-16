@@ -32,6 +32,17 @@ This repository is linked to the **Web App Development** project in Paca:
 The example domain can be replaced or extended as the product evolves. The playbooks in
 [docs/playbooks/](docs/playbooks/) walk through each kind of change.
 
+## Troubleshooting (Kiro + Orca)
+
+- **Kiro cannot authenticate.** Export the key as `KIRO_API_KEY` in the environment that launches
+  Orca/Chat. Never commit it or put it in `.env.example`.
+- **Kiro stops at the workspace trust prompt.** Add `--trust-all-tools --trust-workspace` to the
+  Arguments of Orca's Kiro terminal so Kiro CLI V3 runs unattended.
+- **A Todo task goes to the wrong agent.** Tasks routed to the Kiro/Orca workflow need the tag
+  `kiro`. Untagged Todo tasks still go to the Web Engineer automation.
+- **Where is my change?** Each task gets its own Orca worktree and branch. Work and commit there,
+  not in the main checkout.
+
 ## Layout
 
 ```
