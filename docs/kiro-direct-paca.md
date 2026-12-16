@@ -172,7 +172,8 @@ comment exactly what you need and stop.
 4. It creates a branch from `origin/main`, implements, tests, and runs `corepack pnpm typecheck`,
    `lint`, `test`, `build`.
 5. It commits, pushes, opens a PR with `gh`, comments on the task and moves it to **Review**.
-6. The Code Reviewer handles merge and **Done**.
+6. The Code Reviewer reviews the work and moves the task to **Done** if accepted. It does not merge
+   the PR; a human decides when to merge.
 
 The bridge workspace is a single fixed checkout shared by every task. The agent must therefore
 create a **fresh branch per task** from `origin/main` and never reuse another task's branch. Run
@@ -185,7 +186,7 @@ one task at a time per bridge.
 | `bridge_offline` or agent shows not connected        | Is the bridge process running (`launchctl list`, `ps aux \| grep paca-acp-bridge`)? Are `--agent-id` and `--server` correct, and can the machine reach `<paca-url>`? Read the log.  |
 | Authentication or 401 errors from the bridge         | The bridge token was rotated or revoked. Generate a new token in Paca, update `~/.config/paca/kiro-bridge.token`, restart the bridge. Old tokens stop working at once.              |
 | Agent starts then exits, Kiro login errors           | `KIRO_API_KEY` is missing in the bridge process environment. Launchd does not read your shell profile; export it in the wrapper script.                                             |
-| Agent cannot see Paca tools (missing kiromcp config) | The Paca MCP server is not configured for `kiro-cli`, or the key is wrong. Check the MCP config file (do not print its values) and restart the bridge.                              |
+| Agent cannot see Paca tools (missing Kiro MCP config) | The Paca MCP server is not configured for `kiro-cli`, or the key is wrong. Check the MCP config file (do not print its values) and restart the bridge.                              |
 | Command not found                                    | Use the full path in the agent command and set `PATH` in the wrapper script.                                                                                                        |
 | Tool calls blocked or the agent waits for approval   | ACP sessions are non-interactive. Make sure the workspace is trusted by Kiro CLI and that your Kiro agent config allows the tools the flow needs.                                   |
 | Agent refuses to branch or commits fail              | The checkout has uncommitted changes. Run `git status` in `<project-checkout>`; commit or discard leftovers from an earlier run, then retry. Keep the checkout clean between tasks. |
